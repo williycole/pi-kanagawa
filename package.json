@@ -1,0 +1,20 @@
+{
+  "name": "pi-kanagawa",
+  "version": "1.0.0",
+  "description": "Kanagawa theme and UI extension for pi — wave animation, Kanagawa-colored footer, git branch widget, and thinking-level controls",
+  "keywords": ["pi-package", "kanagawa", "theme", "pi-theme"],
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "index.ts",
+    "themes"
+  ],
+  "pi": {
+    "themes": ["./themes"],
+    "extensions": ["./index.ts"]
+  },
+  "peerDependencies": {
+    "@mariozechner/pi-coding-agent": "*",
+    "@mariozechner/pi-tui": "*"
+  }
+}

@@ -2,49 +2,72 @@ import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { truncateToWidth } from "@mariozechner/pi-tui";
 
 // ── Wave ─────────────────────────────────────────────────────────────────────
-// Crests travel left→right, shrinking as they approach the right shore.
-// Asymmetric wave profile: short steep rise (▃█), long gradual fall, small trough.
-// Heights 0–7 at each position; peak is at rel=1.
-// WAVE_PROFILE drives both the char and the color — easy to tune.
-const WAVE_PROFILE  = [2, 7, 6, 5, 4, 3, 2, 1, 0]; // height at each rel position
-const WAVE_PEAK_REL = 1;                              // rel index of the tallest point
-const WAVE_LEN      = WAVE_PROFILE.length;            // 9
-const WAVE_SPACING  = 11;   // wave (9) + trough (2) → ~10 crests on a 120-wide terminal
-const WAVE_MS       = 60;
+// 2D braille wave with curl. Multi-row rendering for proper swirl shape.
+// Each wave shrinks as it travels left→right, colors shift blue→teal→white.
+// ─────────────────────────────────────────────────────────────────────────────
 
-// height → block character
-const HEIGHT_CHARS = ["▁","▂","▃","▄","▅","▆","▇","█"];
+// 2D height map: [row][col] = height 0-8 per braille cell
+// 6 rows × 10 cols. Crest overhangs front (left), curl wraps back.
+const WAVE_PROFILE: number[][] = [
+  [0, 0, 0, 1, 3, 4, 3, 2, 1, 0],  // foam/crest row
+  [0, 1, 2, 4, 6, 7, 6, 4, 2, 1],  // upper curl
+  [0, 2, 4, 6, 8, 8, 7, 5, 3, 1],  // mid wave
+  [0, 3, 5, 7, 8, 8, 8, 6, 4, 2],  // peak body
+  [0, 4, 6, 8, 8, 8, 7, 6, 4, 2],  // lower body
+  [0, 4, 6, 8, 8, 7, 6, 5, 3, 1],  // base
+];
+const WAVE_ROWS    = WAVE_PROFILE.length;   // 6
+const WAVE_COLS    = WAVE_PROFILE[0].length; // 10
+const WAVE_SPACING = 14;   // wave(10) + gap(4) → ~8 crests on 120-wide terminal
+const WAVE_MS      = 80;
 
-// Whole-wave color: each wave is uniformly colored by its current peak height.
-// Tall waves (left) = deep blue. Shrinking toward shore = teal → white foam.
-// Colors are the Kanagawa blues/whites from the theme:
-//   crystalBlue (#7E9CD8) → waveAqua2 (#7AA89F) → waveAqua1 (#6A9589) → fujiWhite (#DCD7BA)
+function brailleChar(topDots: number, botDots: number): string {
+  return String.fromCodePoint(0x2800 + topDots + botDots * 16);
+}
+
+function heightsToBraille(rowHeights: number[]): string {
+  let top = 0, bot = 0;
+  for (let i = 0; i < 4; i++) {
+    if (rowHeights[i] > i)     top |= (1 << i);
+    if (rowHeights[i] > i + 4) bot |= (1 << i);
+  }
+  return brailleChar(top, bot);
+}
+
 function waveColor(peakHeight: number): string {
-  if (peakHeight <= 0) return "dim";          // sumiInk5   — flat/gone
-  if (peakHeight <= 1) return "text";         // fujiWhite  — pure foam
-  if (peakHeight <= 3) return "thinkingLow";  // waveAqua1  — shallow teal
-  if (peakHeight <= 5) return "borderAccent"; // waveAqua2  — blue-teal
-  return "mdLink";                            // crystalBlue — open water
+  if (peakHeight <= 0) return "dim";
+  if (peakHeight <= 1) return "text";
+  if (peakHeight <= 3) return "thinkingLow";
+  if (peakHeight <= 5) return "borderAccent";
+  return "mdLink";
 }
 
 function makeWaveComponent(offset: number) {
   return (_tui: any, theme: any) => ({
     render(width: number): string[] {
-      let line = "";
+      const lines: string[] = Array.from({ length: WAVE_ROWS }, () => "");
+
       for (let x = 0; x < width; x++) {
-        const rel = ((x - offset) % WAVE_SPACING + WAVE_SPACING) % WAVE_SPACING;
-        if (rel < WAVE_LEN) {
-          const peakX  = x - rel + WAVE_PEAK_REL;
-          const scale  = Math.min(1, Math.max(0, 1 - peakX / width));
-          const scaledH = Math.round(WAVE_PROFILE[rel] * scale);
-          // Color driven by the wave's peak height — whole wave shifts together
-          const peakH  = Math.round(WAVE_PROFILE[WAVE_PEAK_REL] * scale);
-          line += theme.fg(waveColor(peakH), HEIGHT_CHARS[scaledH]);
+        const rel     = ((x - offset) % WAVE_SPACING + WAVE_SPACING) % WAVE_SPACING;
+        const waveIdx = Math.floor((x + WAVE_SPACING - offset) / WAVE_SPACING);
+        const scale   = Math.min(1, Math.max(0, 1 - waveIdx / 8));
+
+        if (rel < WAVE_COLS) {
+          const peakH = Math.round(8 * scale);
+          const color = waveColor(peakH);
+
+          for (let row = 0; row < WAVE_ROWS; row++) {
+            const rawH = WAVE_PROFILE[row][rel];
+            const h    = Math.max(0, Math.round(rawH * scale));
+            lines[row] += theme.fg(color, heightsToBraille([h, h, h, h]));
+          }
         } else {
-          line += theme.fg("dim", "▁");
+          for (let row = 0; row < WAVE_ROWS; row++) {
+            lines[row] += theme.fg("dim", brailleChar(0, 0));
+          }
         }
       }
-      return [line];
+      return lines;
     },
     invalidate() {},
   });
